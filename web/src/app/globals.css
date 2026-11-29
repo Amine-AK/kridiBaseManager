@@ -235,7 +235,8 @@ button, input, select { font: inherit; color: inherit; }
 /* Phones: compact summary, main actions in a bar at the bottom, tighter cards. */
 @media (max-width: 640px) {
   /* The search bar stays on top instead of the header. */
-  .topbar { position: static; padding-block: calc(8px + env(safe-area-inset-top, 0px)) 8px; gap: 8px; }
+  /* relative, not static: a static topbar ignores its z-index and the sticky search bar covers the ⚙️ menu. */
+  .topbar { position: relative; padding-block: calc(8px + env(safe-area-inset-top, 0px)) 8px; gap: 8px; }
   .brand > div { min-width: 0; }
   .brand h1 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: ltr; text-align: right; }
   .topbar-actions { flex: none; }
