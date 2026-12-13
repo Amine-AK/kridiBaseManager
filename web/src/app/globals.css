@@ -687,7 +687,7 @@ input[type="date"] { min-height: 44px; }
 .status-tomorrow .avatar { background: var(--info-soft); color: var(--info); }
 .status-paid .avatar { background: var(--accent-soft); color: var(--accent); }
 .row-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.row-name { font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-name { font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-sub { display: flex; align-items: baseline; gap: 4px; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .row-due { flex: none; }
 .row-item { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -700,7 +700,9 @@ input[type="date"] { min-height: 44px; }
 .status-today .row-remaining { color: var(--warn); }
 .status-paid .row-remaining { color: var(--accent); font-size: 14px; }
 .row-date { font-size: 12px; color: var(--muted); }
+/* Hidden on purpose (the owner asked): long names need the room; payments go through the customer's page. */
 .row-pay {
+  display: none;
   flex: none; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line);
   background: var(--surface); font-size: 18px; cursor: pointer;
 }
