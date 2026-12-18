@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { checkPassword } from "./auth";
+import { withSheetLock } from "./lock";
 import { isService, type ClientScope, type Me, type Role, type Service } from "./roles";
 import { appendRows, ensureTabs, findTab, readIds, readTables, updateRows, type Cell } from "./sheets";
 
@@ -130,7 +131,11 @@ export async function saveUser(input: UserInput): Promise<PublicUser> {
   if (login.toLowerCase() === OWNER_LOGIN) throw new UserError("«owner» محجوز للمالك");
   if (!ROLES.includes(input.role)) throw new UserError("الدور غير صحيح");
   if (input.password && input.password.length < MIN_PASSWORD) throw new UserError(`كلمة السر خاصها ${MIN_PASSWORD} حروف على الأقل`);
+  // Under the sheet lock: the row number read below must still be this account's when written.
+  return withSheetLock("users", () => saveUserLocked(input, name, login));
+}
 
+async function saveUserLocked(input: UserInput, name: string, login: string): Promise<PublicUser> {
   await ensureTabs([{ title: USERS_TAB, header: HEADER }]);
   const users = await listUsers(true);
   if (users.some((u) => u.login.toLowerCase() === login.toLowerCase() && u.id !== input.id)) throw new UserError("اسم الدخول مستعمل");

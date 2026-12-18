@@ -93,6 +93,37 @@ UI calls data.run(label, ...ops)  →  op queued, applied locally (optimistic), 
   the header check in `ensureShopTabs` adds the new titles); reading a missing
   cell gives "" / 0, so older rows still load. Users tab: «المستخدمين» (`src/lib/users.ts`).
   Archive tabs: `src/lib/store.ts`.
+- **One writer at a time (QA report C1): the sheet lock** (`lib/lock.ts`, Upstash Redis, shared by
+  all Vercel instances). `withSheetLock(label, fn)`: `SET sheet-lock:<GOOGLE_SHEET_ID> <random token>
+  NX PX 30000`, tries for 15 s (then `LockBusyError` → `handleError` answers **503** `{busy: true}`,
+  the phone keeps the ops and retries), renewed every 10 s with a compare-and-PEXPIRE Lua script,
+  released with compare-and-DEL (`RENEW_SCRIPT`, `RELEASE_SCRIPT`): never extends or frees someone
+  else's lock. **Every Sheets write** (`appendRows`, `updateRows`, `deleteRows`, `clearRows`,
+  `ensureTabs` when it creates) calls `assertWriteLock()` in `lib/sheets.ts`: outside a lock, after a
+  lost lease, or < 5 s before it ends → refused (`LockLostError` → 503), nothing is sent. Not
+  re-entrant (a nested call throws): public functions of `store.ts` take the lock and call `…Locked`
+  versions (`sync` → `syncLocked`, `archive`, `restore`, `setup`, `cleanupTombstones`), also
+  `resetAllData` (dev), `saveUser` (accounts) and the WATI log in `/api/reminders/send`. `sync`
+  locks **before** reading, so `base` is checked against the sheet as it is (two devices on one
+  record: `ok` + `conflict`). `loadLedger()` (read path, no lock) only takes the lock when the layout
+  must be fixed (missing tab, header row). Missing `UPSTASH_REDIS_REST_URL` / `…_TOKEN` (or Vercel's
+  `KV_REST_API_URL` / `…_TOKEN`) = `ConfigError` on any write; there is no unlocked fallback. Not
+  done (C2): a commit is still several Sheets requests, not one atomic write.
+- **Deleted records keep their row** (tombstones): every ledger and archive tab ends with
+  «ممسوح» (`TOMBSTONE_TITLE`, after the data columns: `tombstoneCol(k) = HEADERS[k].length`,
+  `sheetHeader(k)` = row 1; `HEADERS` stays the data columns). A deletion writes the ISO time in that
+  cell only; `rowsToLedger` skips such rows. `commit` → `writeById`: by id, with row numbers read
+  (`readIdsAndTombstones`) under the lock: new → append, changed → its live row, deleted → «ممسوح»,
+  an id with only a deleted row → that row is brought back (no second row per id; a live row always
+  wins over a deleted one). Archive: copy to the archive tabs by id, then «ممسوح» on the active rows;
+  restore: back into the active rows by id, then «ممسوح» on the archived ones; cut short in between,
+  `searchArchive` hides an archived customer that is still active. First run on an old sheet: only
+  row 1 gets «ممسوح» (records untouched); if that column already holds something typed by hand →
+  `SchemaError` (nothing hidden). Old rows are removed for real only by `cleanupTombstones`
+  (`TOMBSTONE_RETENTION_DAYS` = 90, under the lock, one request, bottom first):
+  `POST /api/maintenance/cleanup` `{confirm: true}` (owner) or `GET` with
+  `Authorization: Bearer <CRON_SECRET>` (a monthly Vercel Cron; not configured in the repo). The
+  Excel backup now also has the deleted rows (with their «ممسوح» time).
 - **Sellers' credit changes wait for the owner** (`lib/approvals.ts`, `lib/approval-deps.ts`):
   for role `seller`, every credit op (`CREDIT_OPS`: client.*, purchase.*, payment.*, credit
   sale.add / sale.delete; `needsApproval`) is wrapped by `data.run` (and by `/api/sync` for old
@@ -164,6 +195,7 @@ UI calls data.run(label, ...ops)  →  op queued, applied locally (optimistic), 
 | Excel backup (every tab except users; each cell kept under Excel's 32 767 chars by `fitCell`, so pictures stay ≤ 32 000: `MAX_PHOTO_LENGTH`) | `lib/xlsx.ts`, `lib/backup.ts`, `components/BackupDialog.tsx`, `app/api/export` |
 | Archive (old customers) | `components/ArchiveView.tsx`, `app/api/archive/*`, `lib/store.ts` |
 | Sheets API client / env vars | `lib/sheets.ts`, `lib/env.ts` |
+| Sheet write lock (Upstash Redis), tombstones «ممسوح», writes by id, cleanup | `lib/lock.ts`, `lib/store.ts` (`writeById`, `cleanupTombstones`), `lib/ledger-sheet.ts` (`TOMBSTONE_TITLE`, `tombstoneCol`, `sheetHeader`), `app/api/maintenance/cleanup`; tests `lib/lock.test.ts`, `lib/store.test.ts`, `app/api/sync/route.test.ts` with fakes `lib/testing/fake-sheets.ts` (Google Sheets REST in memory, as `fetch`) and `lib/testing/fake-redis.ts` |
 | Phone keyboard: only while a text box is in use. After a tap (`click`, not touch-down: closing the keyboard moves the page) on anything but a text field / label / `[data-keep-keyboard]`, the focused text box is blurred (some browsers left the focus in «قلب…» after «فلتر» or a chip, so the keyboard stayed or came back). Date / time pickers are not text boxes | `components/KeyboardGuard.tsx` (in `app/layout.tsx`), `lib/keyboard.ts` (pure, tested) |
 | Modals (full screen on phones, back button; optional `head` replaces the title, `className="page"` = full screen on PC too) | `components/Modal.tsx`; shared bits `components/ui.tsx` (`Field`, `Confirm`, `parseAmount`) |
 | All styles | `src/app/globals.css` (one file, sections by feature; search the class name) |
@@ -213,7 +245,9 @@ a phone is several times slower):
 `GOOGLE_SHEET_NAME`, `GOOGLE_SHEETS_API_BASE`, `GOOGLE_ACCESS_TOKEN`,
 `ALLOW_DATA_RESET`, `WATI_API_ENDPOINT`, `WATI_ACCESS_TOKEN`,
 `WATI_TEMPLATE_NAME`, `WATI_BROADCAST_NAME`, `WATI_CHANNEL_NUMBER`
-(see `web/src/lib/env.ts`). None are available in the cloud sandbox.
+(see `web/src/lib/env.ts`). **Required for any write:** `UPSTASH_REDIS_REST_URL`,
+`UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL`, `KV_REST_API_TOKEN`; read in `lib/lock.ts`).
+Optional: `CRON_SECRET` (≥ 16 chars, for `GET /api/maintenance/cleanup`). None are available in the cloud sandbox.
 
 ## Commands (run in `web/`)
 

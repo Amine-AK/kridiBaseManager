@@ -1,6 +1,8 @@
 import "server-only";
 import { ConfigError } from "./config-error";
+import { LockBusyError, LockLostError } from "./lock";
 import { SheetsError } from "./sheets";
+import { SchemaError } from "./ledger-sheet";
 
 export function jsonError(message: string, status: number, extra: Record<string, unknown> = {}) {
   return Response.json({ error: message, ...extra }, { status });
@@ -33,6 +35,14 @@ export function parseRowParam(value: string): number | null {
 
 export function handleError(e: unknown) {
   console.error(e);
+  // Another device is saving (or this save lost its turn): temporary, the phone keeps the
+  // changes and sends them again (5xx = retry later, lib/client.ts).
+  if (e instanceof LockBusyError || e instanceof LockLostError) {
+    return jsonError("الـ Google Sheet مشغول بتعديل آخر. التعديلات ديالك محفوظين وغادي يتصيفطو بوحدهم.", 503, { busy: true });
+  }
+  if (e instanceof SchemaError) {
+    return jsonError(`العمود ${e.column} فـ «${e.tab}» فيه شي حاجة مكتوبة باليد. خويه (ولا حيدو) باش التطبيق يقدر يزيد «ممسوح».`, 500);
+  }
   if (e instanceof SheetsError) {
     if (e.status === 403) return jsonError("ما عندناش الحق نوصلو للـ Google Sheet. شارك الورقة مع حساب الخدمة.", 502);
     if (e.status === 404) return jsonError("الـ Google Sheet ما لقيناهش. تأكد من GOOGLE_SHEET_ID.", 502);

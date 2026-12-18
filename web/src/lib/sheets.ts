@@ -1,6 +1,7 @@
 import "server-only";
 import { JWT } from "google-auth-library";
 import { env } from "./env";
+import { assertWriteLock } from "./lock";
 
 // Google Sheets REST API v4, called with a service account. Requests are
 // batched: Google allows about 60 per minute.
@@ -82,11 +83,24 @@ export function a1(title: string, cells: string): string {
   return `'${title.replace(/'/g, "''")}'!${cells}`;
 }
 
+/** Column letters of a 0-based index: 0 → A, 25 → Z, 26 → AA. */
+export function columnLetter(index: number): string {
+  let n = index + 1;
+  let out = "";
+  while (n > 0) {
+    const r = (n - 1) % 26;
+    out = String.fromCharCode(65 + r) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
 /** Create the tabs that don't exist yet, right-to-left, with a bold frozen header row. */
 export async function ensureTabs(specs: { title: string; header: string[] }[]): Promise<void> {
   const existing = new Set((await listTabs(true)).map((t) => t.title));
   const missing = specs.filter((s) => !existing.has(s.title));
   if (!missing.length) return;
+  assertWriteLock();
   await api(":batchUpdate", {
     method: "POST",
     body: {
@@ -148,6 +162,29 @@ export async function readHeaders(titles: string[]): Promise<Record<string, stri
   return out;
 }
 
+/**
+ * Column A (ids) and the «ممسوح» (deleted) column from row 2 of several tabs, in one
+ * request: index i is sheet row i + 2. Tombstoned rows are kept (their ids hold their
+ * place), so a row number read here stays right while the lock is held.
+ */
+export async function readIdsAndTombstones(specs: { title: string; tombstoneCol: number }[]): Promise<Record<string, { id: string; deleted: string }[]>> {
+  const out: Record<string, { id: string; deleted: string }[]> = Object.fromEntries(specs.map((s) => [s.title, []]));
+  if (!specs.length) return out;
+  const col = (s: { tombstoneCol: number }) => columnLetter(s.tombstoneCol);
+  const data = await api<{ valueRanges?: { values?: unknown[][] }[] }>("/values:batchGet", {
+    query: { ranges: specs.flatMap((s) => [a1(s.title, "A2:A"), a1(s.title, `${col(s)}2:${col(s)}`)]) },
+  });
+  const ranges = data.valueRanges ?? [];
+  specs.forEach((s, i) => {
+    const ids = ranges[2 * i]?.values ?? [];
+    const tomb = ranges[2 * i + 1]?.values ?? [];
+    // Google drops empty cells at the end of a range: a shorter list means "not deleted".
+    const n = Math.max(ids.length, tomb.length);
+    out[s.title] = Array.from({ length: n }, (_, r) => ({ id: String(ids[r]?.[0] ?? "").trim(), deleted: String(tomb[r]?.[0] ?? "").trim() }));
+  });
+  return out;
+}
+
 /** Column A (ids) from row 2 of several tabs: index i is sheet row i + 2. */
 export async function readIds(titles: string[]): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = Object.fromEntries(titles.map((t) => [t, []]));
@@ -165,17 +202,27 @@ export async function readIds(titles: string[]): Promise<Record<string, string[]
 
 export type Cell = string | number;
 
-/** Overwrite whole rows, in one request. Values are stored as typed (no formulas, no date guessing). */
-export async function updateRows(updates: { title: string; row: number; values: Cell[] }[]): Promise<void> {
+/**
+ * Overwrite rows (from column A, or from the 0-based column `col`: only those cells),
+ * in one request. Values are stored as typed (no formulas, no date guessing).
+ */
+export async function updateRows(updates: { title: string; row: number; values: Cell[]; col?: number }[]): Promise<void> {
   if (!updates.length) return;
+  assertWriteLock();
   await api("/values:batchUpdate", {
     method: "POST",
-    body: { valueInputOption: "RAW", data: updates.map((u) => ({ range: a1(u.title, `A${u.row}`), values: [u.values] })) },
+    body: { valueInputOption: "RAW", data: updates.map((u) => ({ range: a1(u.title, `${columnLetter(u.col ?? 0)}${u.row}`), values: [u.values] })) },
   });
 }
 
-/** Delete rows (sheet row numbers) from several tabs, in one request. */
+/**
+ * Delete rows (sheet row numbers) from several tabs, in one request. Rows below move
+ * up: only the tombstone cleanup (store.ts) uses it, under the lock, with row numbers
+ * read under that same lock.
+ */
 export async function deleteRows(deletes: { title: string; rows: number[] }[]): Promise<void> {
+  if (!deletes.some((d) => d.rows.length)) return;
+  assertWriteLock();
   const all = await listTabs();
   const requests = deletes.flatMap((d) => {
     const tab = all.find((t) => t.title === d.title);
@@ -191,12 +238,14 @@ export async function deleteRows(deletes: { title: string; rows: number[] }[]): 
 /** Empty every row under the title row of these tabs (the titles stay). */
 export async function clearRows(titles: string[]): Promise<void> {
   if (!titles.length) return;
+  assertWriteLock();
   await api("/values:batchClear", { method: "POST", body: { ranges: titles.map((t) => a1(t, "A2:ZZ")) } });
 }
 
 /** Add rows at the end of a tab. */
 export async function appendRows(title: string, rows: Cell[][]): Promise<void> {
   if (!rows.length) return;
+  assertWriteLock();
   await api(`/values/${encodeURIComponent(a1(title, "A1"))}:append`, {
     method: "POST",
     query: { valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" },
