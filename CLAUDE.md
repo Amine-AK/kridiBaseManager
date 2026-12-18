@@ -125,7 +125,7 @@ UI calls data.run(label, ...ops)  →  op queued, applied locally (optimistic), 
 
 | Task / feature | File(s) |
 |---|---|
-| App shell, main tabs (الكريدي / البيع / المخزون / الإصلاح / الكناش (every account, stock role too; badge = open customer requests) = sub-tabs الإصلاح + خدمة الشركة, `REPAIR_TABS`, with the count of late requests / الميزانية = sub-tabs الصندوق + التقارير, `BUDGET_TABS`), approvals bar in الكريدي, ⏳ on customers with waiting changes, after-sales in الكريدي for accounts with `claims` (summary card `.claim-stat` red when late + red bar `.claims-late-bar` → `ClaimsView` in a full-screen `Modal` with `initialFilter`; `ClaimFlag` ⏰ / 🏭 per customer from `claimsByClient`; summary classes `four` / `trio`), customer list (phone: `ClientRow` lines, PC: `ClientCard` cards, switch `useIsPhone` < 640 px), search. Tabs order per device: ⚙️ «↕️ ترتيب الأقسام» (`TabOrderDialog`, ↑ / ↓, «↩️ الترتيب العادي»), `orderTabs(viewsFor(me), tabOrder)`; `view` state starts "" so the app opens on the first tab of that order (a tab chosen in this browser tab, sessionStorage `view`, wins) | `components/Dashboard.tsx` (`VIEWS`), `components/TabOrderDialog.tsx`, `lib/tab-order.ts` (pure, tested) |
+| App shell, main tabs (الكريدي / البيع / المخزون / الإصلاح / الكناش (every account, stock role too; badge = open customer requests) = sub-tabs الإصلاح + خدمة الشركة, `REPAIR_TABS`, with the count of late requests / الميزانية = sub-tabs الصندوق + التقارير, `BUDGET_TABS`), approvals bar in الكريدي, ⏳ on customers with waiting changes, after-sales in الكريدي for accounts with `claims` (summary card `.claim-stat` red when late + red bar `.claims-late-bar` → `ClaimsView` in a full-screen `Modal` with `initialFilter`; `ClaimFlag` ⏰ / 🏭 per customer from `claimsByClient`; summary classes `four` / `trio`), customer list (phone: `ClientRow` lines, PC: `ClientCard` cards, switch `useIsPhone` < 640 px; on phones the name `.row-name` is 14px so long names fit, and the 💰 quick-payment button `.row-pay` is hidden with `display: none` (the owner asked; payments go through the customer's page; the code stays), search (on the device: `matchesClient` over `summaries`, no request; only the «🗄️ الأرشيف» chip calls `/api/archive?q=` after 400 ms, at most 50 found). Tabs order per device: ⚙️ «↕️ ترتيب الأقسام» (`TabOrderDialog`, ↑ / ↓, «↩️ الترتيب العادي»), `orderTabs(viewsFor(me), tabOrder)`; `view` state starts "" so the app opens on the first tab of that order (a tab chosen in this browser tab, sessionStorage `view`, wins) | `components/Dashboard.tsx` (`VIEWS`), `components/TabOrderDialog.tsx`, `lib/tab-order.ts` (pure, tested) |
 | Customer page (purchases, payments, delete; section «🔧 الإصلاح وخدمة الشركة»: their after-sales requests and repairs (`customerFollowUps`: by account or any of their numbers), opened in place (`ClaimPanel`, `RepairPanel`), «🏭 ريكلاماسيون» and «🔧 إصلاح جديد» (prefilled `RepairForm initial`); the open-request flag on purchases; banner of sellers' waiting changes / notes / refusals, ⏳ rows, owner can't edit them until deciding) | `components/ClientDetail.tsx` |
 | Add / edit customer, instalment (الطريطة) | `components/ClientForms.tsx` |
 | Add purchase, record / edit payment (split hint, next due date) | `components/MoneyForms.tsx` |
@@ -182,6 +182,21 @@ UI calls data.run(label, ...ops)  →  op queued, applied locally (optimistic), 
 - The `.wasm` is copied by `web/scripts/copy-zxing-wasm.mjs` (postinstall / predev / prebuild) from the
   direct dependency `zxing-wasm` (exact version; its package.json isn't exported, so a fixed path) into
   `web/public/scanner/` (git-ignored).
+
+## Many customers (performance)
+
+Measured with 2000 active customers, 6 000 purchases, 30 000 payments (fake data, this sandbox's CPU;
+a phone is several times slower):
+
+- Search as you type: 2–4 ms per letter (on the device). Fine.
+- All accounts (`summarize`): 29 ms (was 720 ms before grouping by customer). Recomputed only when the
+  ledger really changes: the 60 s refresh answers «unchanged» when the sheet is the same (`?have=`).
+- `/api/data` sends the whole ledger: ~8 MB of JSON for that size (gzip much smaller). Vercel caps a
+  function response at about 4.5 MB, so it must be watched as the shop grows.
+- Next steps when needed (owner's choice, not done): automatic archive of customers paid off for 3+
+  months; show the data size to the owner with a warning; send only what changed since the last load
+  (delta sync, the real long-term fix, touches the sync: needs careful tests).
+- The archive (3000 customers) is searched on the server, ~1–2 s per search, internet needed.
 
 ## Planned, not now
 
