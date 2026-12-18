@@ -3,6 +3,7 @@ import { ledgerFor, requireUser } from "@/lib/access";
 import { watiConfigured } from "@/lib/env";
 import { summarize } from "@/lib/ledger";
 import { logTimestamp, reminderBlocker, reminderParams, sentToday } from "@/lib/reminders";
+import { withSheetLock } from "@/lib/lock";
 import { appendReminderLog, readReminderLog, type ReminderLogEntry } from "@/lib/sheets";
 import { loadLedger } from "@/lib/store";
 import { formatAmount, formatMoroccoPhone, todayISO } from "@/lib/sheet-logic";
@@ -56,7 +57,8 @@ export async function POST(request: Request) {
         detail,
       });
     }
-    await appendReminderLog(newLog);
+    // Only the log is written to the sheet (the messages above went to WATI): under the lock.
+    await withSheetLock("reminder-log", () => appendReminderLog(newLog));
     return Response.json({ results });
   } catch (e) {
     return handleError(e);

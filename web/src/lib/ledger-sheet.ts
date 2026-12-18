@@ -118,6 +118,32 @@ export const HEADERS: Record<TableKey, string[]> = {
 
 export type Cell = string | number;
 
+// ---------------------------------------------------------------- deleted rows (tombstones)
+
+/**
+ * Title of the last column of every ledger tab (and of the archive tabs): the time
+ * (ISO) a record was deleted, "" while it exists. A deleted record keeps its row and
+ * its id, so row numbers never move under a sync (QA report C1); `rowsToLedger` skips
+ * these rows and `cleanupTombstones` (store.ts) removes old ones for real.
+ */
+export const TOMBSTONE_TITLE = "ممسوح";
+
+/** Index (0-based) of the «ممسوح» column of a tab: right after its data columns. */
+export const tombstoneCol = (k: TableKey): number => HEADERS[k].length;
+
+/** Row 1 of a tab in the sheet: the data columns, then «ممسوح». */
+export const sheetHeader = (k: TableKey): string[] => [...HEADERS[k], TOMBSTONE_TITLE];
+
+/** A column the app is about to call «ممسوح» already holds something typed by hand: those rows would vanish. */
+export class SchemaError extends Error {
+  constructor(readonly tab: string, readonly column: string) {
+    super(`Column ${column} of «${tab}» is not empty: it would become «${TOMBSTONE_TITLE}» and hide those rows`);
+  }
+}
+
+/** Was this row deleted? (an older row without the column, or an empty cell = no) */
+export const isTombstoned = (row: unknown[], k: TableKey): boolean => String(row[tombstoneCol(k)] ?? "").trim() !== "";
+
 const s = (v: unknown) => (v === null || v === undefined ? "" : String(v).trim());
 const n = (v: unknown) => (typeof v === "number" ? v : parseSum(s(v)));
 /** Dates are stored as text yyyy-mm-dd; a date typed by hand in the sheet comes back as a serial number. */
@@ -398,7 +424,8 @@ export function rowToClosing(r: unknown[]): CaisseClose | null {
 
 export function rowsToLedger(tables: Partial<Record<TableKey, unknown[][]>>): Ledger {
   const keep = <T>(x: T | null): x is T => x !== null;
-  const rows = (k: TableKey) => tables[k] ?? [];
+  // Deleted rows stay in the sheet (their row numbers must not move) but are not records any more.
+  const rows = (k: TableKey) => (tables[k] ?? []).filter((r) => !isTombstoned(r, k));
   return {
     clients: rows("clients").map(rowToClient).filter(keep),
     purchases: rows("purchases").map(rowToPurchase).filter(keep),

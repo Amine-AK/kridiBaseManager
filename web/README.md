@@ -280,8 +280,45 @@ for this:
 1. Push the repository to GitHub (already done).
 2. On Vercel: **Add New > Project**, pick this repository, and set **Root
    Directory** to `web`.
-3. Add every variable from `.env.example` under **Environment Variables**.
+3. Add every variable from `.env.example` under **Environment Variables**,
+   including the Upstash Redis ones (see «The sheet's write lock» below).
 4. Deploy. You get an address like `https://electro-lmestour.vercel.app`.
+
+### The sheet's write lock (Upstash Redis): required
+
+Every save to the Google Sheet (a phone's changes, archive, restore, first setup,
+accounts) takes a lock shared by all of Vercel's server instances, so two devices
+can never write over each other. The lock lives in a small Redis database at
+Upstash (free plan is enough). **Without it the app still opens and shows the
+data, but every save is refused** (the phones keep their changes and send them
+once it is set up). Set it up **before** deploying this version:
+
+1. Create the database: Vercel > your project > **Storage > Create > Upstash for
+   Redis** (it adds the variables by itself), or
+   [console.upstash.com](https://console.upstash.com) > **Redis > Create database**
+   (any region close to Vercel's), then **REST API**: copy the URL and the token.
+2. Vercel > **Settings > Environment Variables** (Production, and Preview if you use
+   it): `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (or the
+   `KV_REST_API_URL` / `KV_REST_API_TOKEN` the integration made). Locally: the same
+   two lines in `web/.env.local`.
+3. Deploy (or **Redeploy**). On the first load the app adds a last column
+   «ممسوح» to every tab of the sheet: only the title row is written, the records
+   are not touched. If that column already holds something typed by hand, the app
+   stops with a message naming the column; empty it and reload.
+4. Check: make a change on a phone (it reaches the sheet), and in Upstash's
+   **Data Browser** the key `sheet-lock:<sheet id>` appears during a save and is gone
+   right after. Save from two phones at once: both arrive; the same customer edited
+   on both: one saves, the other shows «تعارض».
+
+**Deleted records keep their row.** Deleting a customer, a purchase, a payment, a
+product… writes the date in its «ممسوح» cell instead of removing the row (rows
+then never move while a phone saves). The app ignores those rows; the Excel backup
+shows them with their date. Rows deleted more than 90 days ago can be removed for
+real with `POST /api/maintenance/cleanup` and `{"confirm": true}` (owner logged in).
+To do it every month by itself: set `CRON_SECRET` (16+ random characters) in
+Vercel and add a Vercel Cron for `GET /api/maintenance/cleanup` (Vercel sends
+`Authorization: Bearer <CRON_SECRET>`), e.g. in `web/vercel.json`:
+`{"crons": [{"path": "/api/maintenance/cleanup", "schedule": "0 3 1 * *"}]}`.
 
 ## 5. Install the app
 
@@ -700,6 +737,10 @@ What makes syncing safe:
   is already there.
 - **Rows can move.** Everything is found by its number (C-…, S-…, P-…), not by
   its row.
+- **One save at a time.** The server holds the sheet's lock (Upstash Redis) while
+  it reads the sheet, checks the changes and writes them, so two phones saving at
+  the same second are handled one after the other. A phone that finds the sheet
+  busy for more than 15 s gets a «busy» answer and simply sends again later.
 - **Other people's changes are never overwritten.** If a customer, purchase or
   payment was changed on another device while you edited it offline, your change
   is refused and listed under ⚠️ at the top: **طبقو** (apply it anyway, on the
