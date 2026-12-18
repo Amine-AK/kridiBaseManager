@@ -4,7 +4,7 @@
 import {
   emptyLedger,
   newLedgerId,
-  summarizeClient,
+  summarize,
   type CaisseClose,
   type Category,
   type Client,
@@ -426,8 +426,10 @@ export function ledgerToRows(ledger: Ledger, today = todayISO()): Record<TableKe
   const names = new Map(ledger.clients.map((c) => [c.id, c.name]));
   const items = new Map(ledger.purchases.map((p) => [p.id, p.item]));
   const clients = new Map<string, Cell[]>();
+  // All the accounts at once (grouped by customer): one summarizeClient per customer re-reads every purchase and payment.
+  const sums = new Map(summarize(ledger, today).map((x) => [x.client.id, x]));
   for (const c of ledger.clients) {
-    const sum = summarizeClient(ledger, c, today);
+    const sum = sums.get(c.id)!;
     clients.set(c.id, [
       c.id, c.name, c.phone, money(c.installment), c.period, c.nextDueDate, c.notes,
       sum.total, sum.paid, sum.remaining, sum.lastPaymentDate, c.createdAt, c.updatedAt, (c.phones ?? []).join("\n"), c.type === 1 ? 1 : 0,
