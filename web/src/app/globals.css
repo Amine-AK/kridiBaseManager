@@ -1397,3 +1397,16 @@ a.btn { text-decoration: none; }
 .tab-order-first { margin-inline-start: 8px; font-size: 12px; font-weight: 500; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
 .tab-order .icon-btn { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 10px; font-size: 18px; }
 .tab-order .icon-btn:disabled { opacity: 0.35; }
+
+/* ⚙️ الإعدادات (SettingsPage.tsx): every setting on one page, in sections. */
+.settings-section + .settings-section { margin-top: 16px; }
+.settings-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.settings-list li + li { border-top: 1px solid var(--line); }
+.settings-item {
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 56px;
+  border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+.settings-item:hover, .settings-item:active { background: var(--surface-2); }
+.settings-icon { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; background: var(--surface-2); font-size: 18px; }
+.settings-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.settings-go { flex: none; color: var(--muted); font-size: 20px; }
