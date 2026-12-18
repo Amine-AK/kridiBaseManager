@@ -15,16 +15,8 @@ interface Props {
   online: boolean;
   me: Me | null;
   canBackup: boolean;
-  /** Owner only: manage employee accounts. */
-  onUsers?: () => void;
-  /** Accounts that follow the brands' after-sales requests: their services' numbers (خدمة العملاء). */
-  onContacts?: () => void;
-  /** Accounts that send reminders: the reminders' written texts and voice messages. */
-  onReminderTexts?: () => void;
-  /** The order of the main tabs on this device (accounts with more than one tab). */
-  onTabOrder?: () => void;
-  /** Accounts that add products (owner, stock): the suppliers list (🚚 الموردين). */
-  onSuppliers?: () => void;
+  /** The settings page (SettingsPage.tsx), when this account has at least one setting. */
+  onSettings?: () => void;
   /** DEV ONLY: show «مسح جميع المعلومات». */
   devReset?: boolean;
   onDevReset?: () => void;
@@ -33,8 +25,8 @@ interface Props {
   onToast: (msg: string) => void;
 }
 
-/** ⚙️ in the header: Excel backup, theme and logout. */
-export function TopMenu({ online, me, canBackup, onUsers, onContacts, onReminderTexts, onTabOrder, onSuppliers, devReset, onDevReset, onSendBackup, onLogout, onToast }: Props) {
+/** ⚙️ in the header: who is logged in, the settings page, Excel backup, theme and logout. */
+export function TopMenu({ online, me, canBackup, onSettings, devReset, onDevReset, onSendBackup, onLogout, onToast }: Props) {
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>("system");
   const [downloading, setDownloading] = useState(false);
@@ -87,7 +79,7 @@ export function TopMenu({ online, me, canBackup, onUsers, onContacts, onReminder
               <hr />
             </>
           )}
-          {onUsers && (
+          {onSettings && (
             <>
               <button
                 type="button"
@@ -95,68 +87,14 @@ export function TopMenu({ online, me, canBackup, onUsers, onContacts, onReminder
                 className="menu-item"
                 onClick={() => {
                   setOpen(false);
-                  onUsers();
+                  onSettings();
                 }}
               >
-                👥 المستخدمين والصلاحيات
+                ⚙️ الإعدادات
               </button>
               <hr />
             </>
           )}
-          {(onContacts || onReminderTexts || onTabOrder || onSuppliers) && <p className="menu-label">الإعدادات</p>}
-          {onTabOrder && (
-            <button
-              type="button"
-              role="menuitem"
-              className="menu-item"
-              onClick={() => {
-                setOpen(false);
-                onTabOrder();
-              }}
-            >
-              ↕️ ترتيب الأقسام
-            </button>
-          )}
-          {onReminderTexts && (
-            <button
-              type="button"
-              role="menuitem"
-              className="menu-item"
-              onClick={() => {
-                setOpen(false);
-                onReminderTexts();
-              }}
-            >
-              💬 رسائل التذكير
-            </button>
-          )}
-          {onContacts && (
-            <button
-              type="button"
-              role="menuitem"
-              className="menu-item"
-              onClick={() => {
-                setOpen(false);
-                onContacts();
-              }}
-            >
-              🏭 خدمة العملاء (الشركات)
-            </button>
-          )}
-          {onSuppliers && (
-            <button
-              type="button"
-              role="menuitem"
-              className="menu-item"
-              onClick={() => {
-                setOpen(false);
-                onSuppliers();
-              }}
-            >
-              🚚 الموردين
-            </button>
-          )}
-          {(onContacts || onReminderTexts || onTabOrder || onSuppliers) && <hr />}
           {canBackup && (
             <>
           <p className="menu-label">النسخة الاحتياطية · آخر وحدة {agoText(lastBackupAt())}</p>

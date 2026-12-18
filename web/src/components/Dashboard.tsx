@@ -41,6 +41,7 @@ import { ReminderSettingsDialog } from "./ReminderSettings";
 import { SetupScreen } from "./SetupScreen";
 import { SyncBar } from "./SyncBar";
 import { SuppliersDialog } from "./SuppliersDialog";
+import { SettingsPage, type SettingSection } from "./SettingsPage";
 import { TopMenu } from "./TopMenu";
 import { useLedger } from "./useLedger";
 import { Confirm } from "./ui";
@@ -142,6 +143,8 @@ export function Dashboard() {
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
+  // ⚙️ «الإعدادات»: a page of its own; each setting's window opens over it.
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // "" until a tab is chosen: the first tab of this device's order then shows.
   const [view, setViewState] = useState<View | "">("");
   const [tabOrder, setTabOrder] = useState<string[]>([]);
@@ -194,6 +197,37 @@ export function Dashboard() {
   const openNotes = (data.ledger?.notes ?? []).filter(isOpenRequest).length;
   const allow = (p: Parameters<typeof can>[1]) => can(me, p);
   const views = orderTabs(viewsFor(me), tabOrder);
+  // Every setting, in sections, only those this account may change (same rules as before in the ⚙️ menu).
+  const settingSections: SettingSection[] = [
+    {
+      title: "👥 الحسابات",
+      items: allow("owner_only")
+        ? [{ icon: "👥", label: "المستخدمين والصلاحيات", hint: "حسابات الخدامة، الأدوار، الخدمات وكلمات السر", onOpen: () => setDialog({ kind: "users" }) }]
+        : [],
+    },
+    {
+      title: "📱 التطبيق",
+      items: views.length > 1 ? [{ icon: "↕️", label: "ترتيب الأقسام", hint: "الترتيب ديال الأقسام لتحت، فهاد الجهاز", onOpen: () => setDialog({ kind: "tab-order" }) }] : [],
+    },
+    {
+      title: "💬 الزبناء",
+      items:
+        allow("reminders") && data.ledger
+          ? [{ icon: "💬", label: "رسائل التذكير", hint: "النصوص والأوديوهات ديال التذكير بالدفعات", onOpen: () => setDialog({ kind: "reminder-texts" }) }]
+          : [],
+    },
+    {
+      title: "🏭 الشركات والموردين",
+      items: [
+        ...(allow("claims") && data.ledger
+          ? [{ icon: "🏭", label: "خدمة العملاء (الشركات)", hint: "أرقام واتساب ديال خدمة ما بعد البيع ديال الماركات", onOpen: () => setDialog({ kind: "contacts" }) }]
+          : []),
+        ...(allow("stock_add") && data.ledger
+          ? [{ icon: "🚚", label: "الموردين", hint: "لائحة الموردين ديال السلعة", onOpen: () => setDialog({ kind: "suppliers" }) }]
+          : []),
+      ],
+    },
+  ];
   // A section this user can't open (e.g. remembered from another account) falls back to the first allowed one.
   const current: View = view && views.some((v) => v.value === view) ? view : views[0].value;
 
@@ -348,11 +382,7 @@ export function Dashboard() {
             onSendBackup={() => setDialog({ kind: "backup" })}
             me={me}
             canBackup={allow("backup")}
-            onUsers={allow("owner_only") ? () => setDialog({ kind: "users" }) : undefined}
-            onContacts={allow("claims") && data.ledger ? () => setDialog({ kind: "contacts" }) : undefined}
-            onReminderTexts={allow("reminders") && data.ledger ? () => setDialog({ kind: "reminder-texts" }) : undefined}
-            onSuppliers={allow("stock_add") && data.ledger ? () => setDialog({ kind: "suppliers" }) : undefined}
-            onTabOrder={views.length > 1 ? () => setDialog({ kind: "tab-order" }) : undefined}
+            onSettings={settingSections.some((x) => x.items.length) ? () => setSettingsOpen(true) : undefined}
             onLogout={async () => {
               // Changes not sent yet belong to this user: they must reach the sheet before someone else logs in.
               if (data.pendingCount > 0) {
@@ -698,6 +728,8 @@ export function Dashboard() {
       {dialog?.kind === "sale-ticket" && data.ledger && (
         <SaleTicketDialog lines={data.ledger.sales.filter((x) => x.ticket === dialog.ticket)} notice="تسجل البيع ✓" onClose={() => setDialog(null)} />
       )}
+      {/* Before the settings' own windows, so they open on top of it and closing one comes back here. */}
+      {settingsOpen && <SettingsPage sections={settingSections} onClose={() => setSettingsOpen(false)} />}
       {dialog?.kind === "tab-order" && (
         <TabOrderDialog
           tabs={views}
