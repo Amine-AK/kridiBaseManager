@@ -5,10 +5,10 @@ import { apiFetch } from "@/lib/client";
 import { idbClearLedger } from "@/lib/idb";
 import { can, ROLE_LABEL, type Me } from "@/lib/roles";
 import { backupDue } from "@/lib/backup";
-import { dueText, matchesClient, money, STATUS_LABEL } from "@/lib/format";
-import { clientPhones, unpaidItems, type ClientSummary } from "@/lib/ledger";
+import { dueText, money, STATUS_LABEL } from "@/lib/format";
+import { unpaidItems, type ClientSummary } from "@/lib/ledger";
+import { filterClients, searchCounts, searchIndex, type Scope } from "@/lib/client-search";
 import { displayDate, installmentText } from "@/lib/receipt";
-import type { DueStatus } from "@/lib/sheet-logic";
 import { ArchiveView } from "./ArchiveView";
 import { EyeButton, shown, useHiddenAmount } from "./HideAmount";
 import { BackupDialog } from "./BackupDialog";
@@ -47,8 +47,6 @@ import { useLedger } from "./useLedger";
 import { Confirm } from "./ui";
 
 type Sort = "due" | "debt-desc" | "debt-asc" | "name" | "recent";
-/** Where to search: people who owe (default, fastest), paid, everyone, or the archive. */
-type Scope = "owing" | DueStatus | "paid-up" | "all" | "archive";
 
 interface Filters {
   scope: Scope;
@@ -282,21 +280,12 @@ export function Dashboard() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Names normalized once per change of the data, not on every letter typed (lib/client-search.ts).
+  const index = useMemo(() => searchIndex(summaries), [summaries]);
   const visible = useMemo(() => {
     const f = filters;
-    const min = f.minDebt ? Number(f.minDebt) : -Infinity;
-    const max = f.maxDebt ? Number(f.maxDebt) : Infinity;
-    // Narrow by scope first: by default only people who owe money are searched.
-    const list = summaries.filter((s) => {
-      if (f.scope === "owing" && s.remaining <= 0) return false;
-      if (f.scope === "paid-up" && s.remaining > 0) return false;
-      if (!["owing", "paid-up", "all", "archive"].includes(f.scope) && s.status !== f.scope) return false;
-      if (!matchesClient(s.client.name, clientPhones(s.client), query)) return false;
-      if (f.from && (!s.client.nextDueDate || s.client.nextDueDate < f.from)) return false;
-      if (f.to && (!s.client.nextDueDate || s.client.nextDueDate > f.to)) return false;
-      if (s.remaining < min || s.remaining > max) return false;
-      return true;
-    });
+    // The chip, the search box and the فلتر options (by default only people who owe money).
+    const list = filterClients(index, query, f.scope, f, today);
     const due = (s: ClientSummary) => (s.remaining > 0 && s.client.nextDueDate) || "9999";
     const sorters: Record<Sort, (a: ClientSummary, b: ClientSummary) => number> = {
       due: (a, b) => due(a).localeCompare(due(b)),
@@ -306,7 +295,14 @@ export function Dashboard() {
       recent: (a, b) => b.lastActivity.localeCompare(a.lastActivity),
     };
     return list.sort(sorters[f.sort]);
-  }, [summaries, query, filters]);
+  }, [index, query, filters, today]);
+  // Found under «الكل» but not under the chosen chip: offer to switch (a customer who owes 0 is
+  // not under «عليهم الكريدي»). Not for the archive, which is searched on the server.
+  const counts = useMemo(
+    () => (query.trim() && filters.scope !== "archive" ? searchCounts(index, query, filters.scope, filters, today) : null),
+    [index, query, filters, today],
+  );
+  const showAllHint = Boolean(counts && counts.inScope === 0 && counts.inAll > 0);
 
   // Every 24 hours, ask to send the Excel backup on WhatsApp. Checked when the
   // app opens, after each window closes, and every 10 minutes while it stays open.
@@ -587,6 +583,17 @@ export function Dashboard() {
             </button>
           )}
         </div>
+
+        {showAllHint && (
+          <div className="search-hint" role="status">
+            <span>
+              ما كاين حتى زبون هنا · لقينا <bdi dir="ltr">{counts!.inAll}</bdi> فـ«الكل»
+            </span>
+            <button type="button" className="btn small-btn" onClick={() => setFilters((f) => ({ ...f, scope: "all" }))}>
+              شوف الكل
+            </button>
+          </div>
+        )}
 
         <div className="chips" role="group" aria-label="فين تقلب">
           {SCOPES.map((chip) => (

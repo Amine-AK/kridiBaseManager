@@ -673,6 +673,12 @@ input[type="date"] { min-height: 44px; }
 }
 .client-row { display: flex; align-items: center; gap: 4px; padding-inline-end: 6px; }
 .client-row + .client-row { border-top: 1px solid var(--line); }
+/* Search found nothing under this chip but some under «الكل» (lib/client-search.ts searchCounts). */
+.search-hint {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0;
+  padding: 8px 12px; border-radius: 10px; background: var(--info-soft); color: var(--info); font-size: 14px;
+}
+.search-hint .btn { flex: none; }
 .client-row-open {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 12px;
   border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
