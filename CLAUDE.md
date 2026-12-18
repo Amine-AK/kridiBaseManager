@@ -247,7 +247,11 @@ a phone is several times slower):
 `WATI_TEMPLATE_NAME`, `WATI_BROADCAST_NAME`, `WATI_CHANNEL_NUMBER`
 (see `web/src/lib/env.ts`). **Required for any write:** `UPSTASH_REDIS_REST_URL`,
 `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL`, `KV_REST_API_TOKEN`; read in `lib/lock.ts`).
-Optional: `CRON_SECRET` (≥ 16 chars, for `GET /api/maintenance/cleanup`). None are available in the cloud sandbox.
+Optional: `CRON_SECRET` (≥ 16 chars, for `GET /api/maintenance/cleanup`).
+Production (Vercel): the owner set the Upstash Redis variables before PR "C1: distributed sheet
+write lock…" was merged (2026-12-18). If saves ever answer «ناقص الإعداد UPSTASH_REDIS_REST_URL»,
+check Vercel > Settings > Environment Variables, then Redeploy. No Vercel Cron is set up for
+`/api/maintenance/cleanup` yet (needs `CRON_SECRET` + `web/vercel.json`, see `web/README.md`). None are available in the cloud sandbox.
 
 ## Commands (run in `web/`)
 
