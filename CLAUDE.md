@@ -62,7 +62,12 @@ UI calls data.run(label, ...ops)  →  op queued, applied locally (optimistic), 
   they leave the queue (the screen must never fall back to the old copy while
   `/api/data` reloads, or edits made then get a stale `base` → «conflict»);
   ops added while a sync runs are sent right after it (`again` flag). While the app is open it
-  also refreshes every 60 s (`REFRESH_EVERY_MS`), so others' changes (notebook notifications) arrive.
+  also refreshes every 60 s (`REFRESH_EVERY_MS`), so others' changes (notebook notifications) arrive. Each refresh sends the
+  fingerprint of the device's copy (`/api/data?have=<hash>`, `ledgerHash` in `lib/ledger-hash.ts`, per account);
+  if the sheet is the same the server answers `unchanged: true` without the ledger, and `useLedger` keeps the
+  same ledger object (only `fetchedAt` moves), so nothing is downloaded or recomputed. Changes applied here
+  (accepted ops) clear the snapshot's `hash`, so the next pull is a full one. The memos hang on
+  `snapshot.ledger`, not `snapshot`.
   Each `/api/data` also brings the server's build `version`: `updateReady` = this page is an
   older build → the «🔄 كاينة نسخة جديدة» bar in `Dashboard.tsx` (`lib/app-version.ts`).
 - Change origin (`src/lib/change-origin.ts`): each op carries `device` (label made
@@ -108,6 +113,9 @@ UI calls data.run(label, ...ops)  →  op queued, applied locally (optimistic), 
   (`newClientType`); also applied to reminders, archive search / archive / restore.
 - Credit math (remaining per customer and per product, payment split, due
   status): `summarizeClient`, `itemStatuses`, `paymentSplit` in `src/lib/ledger.ts`.
+  All accounts at once = `summarize()` (groups purchases / payments by customer first: 2000
+  customers ≈ 30 ms instead of 0.7 s; `ledgerToRows` uses it too). Don't loop `summarizeClient`
+  over all customers: it scans every purchase and payment each time (`lib/summarize.test.ts`).
   A payment bigger than what is left on its product spills to the oldest unpaid products.
   Receipts and the full-account WhatsApp message (`statement` in `lib/receipt.ts`)
   list, payment by payment, what each one really paid on each product

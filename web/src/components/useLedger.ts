@@ -42,6 +42,8 @@ interface Snapshot {
   fetchedAt: string;
   /** Who it was loaded for (the app works offline, so it must remember). */
   me?: Me;
+  /** The server's fingerprint of this copy (`/api/data?have=`); none once changes were applied to it here. */
+  hash?: string;
 }
 
 type OpInput = LedgerOp extends infer T ? (T extends LedgerOp ? Omit<T, "opId" | "at"> : never) : never;
@@ -128,7 +130,12 @@ export function useLedger(): LedgerState {
   }, []);
 
   const pull = useCallback(async () => {
-    const data = await apiFetch<{ ledger?: Ledger; today: string; needsSetup?: boolean; devReset?: boolean; me?: Me; version?: string }>("/api/data");
+    // The fingerprint of the copy on the device: if the sheet hasn't changed, the server says so
+    // without sending everything again (see lib/ledger-hash.ts).
+    const have = snapRef.current?.hash;
+    const data = await apiFetch<{ ledger?: Ledger; today: string; needsSetup?: boolean; devReset?: boolean; me?: Me; version?: string; hash?: string; unchanged?: boolean }>(
+      have ? `/api/data?have=${encodeURIComponent(have)}` : "/api/data",
+    );
     if (isOutdated(data.version)) setUpdateReady(true);
     lastPull.current = Date.now();
     setDevReset(Boolean(data.devReset));
@@ -139,7 +146,13 @@ export function useLedger(): LedgerState {
       return;
     }
     setNeedsSetup(false);
-    saveSnapshot({ ledger: normalizeLedger(data.ledger), fetchedAt: new Date().toISOString(), me: data.me });
+    if (data.unchanged && snapRef.current) {
+      // Same data: keep the same ledger object, so the screens don't recompute anything
+      // (with thousands of customers the accounts take a moment on a phone). Only the time moves.
+      saveSnapshot({ ...snapRef.current, fetchedAt: new Date().toISOString(), me: data.me ?? snapRef.current.me });
+    } else {
+      saveSnapshot({ ledger: normalizeLedger(data.ledger), fetchedAt: new Date().toISOString(), me: data.me, hash: data.hash });
+    }
     setLoadError("");
   }, [saveSnapshot]);
 
@@ -180,7 +193,8 @@ export function useLedger(): LedgerState {
           return r && (r.result === "ok" || r.result === "already");
         });
         if (accepted.length && snapRef.current) {
-          saveSnapshot({ ...snapRef.current, ledger: applyOps(snapRef.current.ledger, accepted.map((q) => q.op)) });
+          // Changed here: no longer the copy the fingerprint was made for.
+          saveSnapshot({ ...snapRef.current, ledger: applyOps(snapRef.current.ledger, accepted.map((q) => q.op)), hash: undefined });
         }
         saveQueue(
           queueRef.current.flatMap((q) => {
@@ -254,10 +268,13 @@ export function useLedger(): LedgerState {
     };
   }, [sync]);
 
+  // On the ledger itself, not the snapshot: a refresh that brought nothing new only changes the
+  // snapshot's time, and must not make every screen recompute (the accounts of thousands of customers).
+  const snapLedger = snapshot?.ledger;
   const base = useMemo(() => {
-    if (!loaded || !snapshot) return null;
-    return applyOps(snapshot.ledger, queue.filter((q) => q.status === "pending").map((q) => q.op));
-  }, [loaded, snapshot, queue]);
+    if (!loaded || !snapLedger) return null;
+    return applyOps(snapLedger, queue.filter((q) => q.status === "pending").map((q) => q.op));
+  }, [loaded, snapLedger, queue]);
   const view = useMemo(() => (base ? withPending(base) : null), [base]);
   const ledger = view?.ledger ?? null;
 
