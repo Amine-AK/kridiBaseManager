@@ -156,6 +156,7 @@ UI calls data.run(label, ...ops)  →  op queued, applied locally (optimistic), 
 | Excel backup (every tab except users; each cell kept under Excel's 32 767 chars by `fitCell`, so pictures stay ≤ 32 000: `MAX_PHOTO_LENGTH`) | `lib/xlsx.ts`, `lib/backup.ts`, `components/BackupDialog.tsx`, `app/api/export` |
 | Archive (old customers) | `components/ArchiveView.tsx`, `app/api/archive/*`, `lib/store.ts` |
 | Sheets API client / env vars | `lib/sheets.ts`, `lib/env.ts` |
+| Phone keyboard: only while a text box is in use. After a tap (`click`, not touch-down: closing the keyboard moves the page) on anything but a text field / label / `[data-keep-keyboard]`, the focused text box is blurred (some browsers left the focus in «قلب…» after «فلتر» or a chip, so the keyboard stayed or came back). Date / time pickers are not text boxes | `components/KeyboardGuard.tsx` (in `app/layout.tsx`), `lib/keyboard.ts` (pure, tested) |
 | Modals (full screen on phones, back button; optional `head` replaces the title, `className="page"` = full screen on PC too) | `components/Modal.tsx`; shared bits `components/ui.tsx` (`Field`, `Confirm`, `parseAmount`) |
 | All styles | `src/app/globals.css` (one file, sections by feature; search the class name) |
 | DEV ONLY reset | `lib/dev-reset.ts`, `components/DevReset.tsx`, `app/api/dev/reset` |
